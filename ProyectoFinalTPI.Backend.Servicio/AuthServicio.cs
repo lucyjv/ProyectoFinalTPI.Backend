@@ -69,9 +69,9 @@ public class AuthServicio : IAuthServicio, IProcesadorRecuperacionContrasena
     }
 
     public async Task<ResultadoAutenticacionDto> LoginGoogleAsync(IdentidadGoogleDto identidad, string? contrasena,
-        bool confirmarCreacion, string? username, string? userAgent, CancellationToken cancellationToken)
+        bool confirmarCreacionConCorreo, string? userAgent, CancellationToken cancellationToken)
     {
-        var usuario = await ResolverUsuarioGoogleAsync(identidad, contrasena, confirmarCreacion, username,
+        var usuario = await ResolverUsuarioGoogleAsync(identidad, contrasena, confirmarCreacionConCorreo,
             cancellationToken);
         if (!CuentaHabilitada(usuario, _reloj.GetUtcNow().UtcDateTime))
             throw new UnauthorizedAccessException("La cuenta no está habilitada.");
@@ -80,7 +80,7 @@ public class AuthServicio : IAuthServicio, IProcesadorRecuperacionContrasena
     }
 
     private async Task<Usuario> ResolverUsuarioGoogleAsync(IdentidadGoogleDto identidad, string? contrasena,
-        bool confirmarCreacion, string? username, CancellationToken cancellationToken)
+        bool confirmarCreacionConCorreo, CancellationToken cancellationToken)
     {
         var vinculada = await _usuarioRepositorio.ObtenerPorGoogleAsync(identidad.Subject, cancellationToken);
         if (vinculada is not null) return vinculada;
@@ -92,32 +92,29 @@ public class AuthServicio : IAuthServicio, IProcesadorRecuperacionContrasena
                 ? existente
                 : await VincularCuentaGoogleAsync(existente, identidad.Subject, contrasena, cancellationToken);
 
-        if (!confirmarCreacion)
+        if (!confirmarCreacionConCorreo)
             throw new CreacionCuentaGoogleRequeridaException();
 
-        return await CrearCuentaGoogleAsync(identidad.Subject, email, username, cancellationToken);
+        return await CrearCuentaGoogleAsync(identidad.Subject, email, cancellationToken);
     }
 
-    private async Task<Usuario> CrearCuentaGoogleAsync(string subject, string email, string? username,
+    private async Task<Usuario> CrearCuentaGoogleAsync(string subject, string email,
         CancellationToken cancellationToken)
     {
-        var nombre = username?.Trim();
-        if (nombre is null || nombre.Length is < 3 or > 50)
-            throw new ArgumentException("El nombre de usuario debe tener entre 3 y 50 caracteres.", nameof(username));
-
-        await VerificarUsernameDisponibleAsync(nombre, cancellationToken);
         var nueva = new Usuario_Personal
         {
-            Username = nombre,
+            Username = email,
             Email = email,
             GoogleSubject = subject
         };
-        if (await _usuarioRepositorio.AgregarCuentaGoogleAsync(nueva, cancellationToken)) return nueva;
+        if (!await _usuarioRepositorio.ExistePorUsernameAsync(email, cancellationToken) &&
+            await _usuarioRepositorio.AgregarCuentaGoogleAsync(nueva, cancellationToken))
+            return nueva;
 
         var vinculada = await _usuarioRepositorio.ObtenerPorGoogleAsync(subject, cancellationToken);
         if (vinculada is not null) return vinculada;
 
-        await VerificarUsernameDisponibleAsync(nombre, cancellationToken);
+        await VerificarUsernameDisponibleAsync(email, cancellationToken);
         throw new InvalidOperationException("No pudimos crear la cuenta. Volvé a intentar.");
     }
 

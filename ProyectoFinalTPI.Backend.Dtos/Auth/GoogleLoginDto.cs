@@ -10,10 +10,7 @@ public sealed class GoogleLoginDto
     [StringLength(100)]
     public string? Contrasena { get; init; }
 
-    public bool ConfirmarCreacion { get; init; }
-
-    [StringLength(50, ErrorMessage = "El nombre de usuario no puede superar los 50 caracteres.")]
-    public string? Username { get; init; }
+    public bool ConfirmarCreacionConCorreo { get; init; }
 }
 
 public sealed record IdentidadGoogleDto(string Subject, string Email);

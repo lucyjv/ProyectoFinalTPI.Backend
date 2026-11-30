@@ -285,32 +285,41 @@ public class AuthServicioTests
     public async Task QueGoogleExijaLaContrasenaAntesDeVincularUnaCuentaExistente()
     {
         var identidad = new IdentidadGoogleDto("google-test", "test@example.com");
-        var usuario = new Usuario_Personal { Id = 42, Email = identidad.Email, Contraseña = "contrasena-actual" };
+        var usuario = new Usuario_Personal
+        {
+            Id = 42, Username = "Mati", Email = identidad.Email, Contraseña = "contrasena-actual"
+        };
         _repositorioMock.Setup(r => r.ObtenerPorEmailAsync(identidad.Email, default)).ReturnsAsync(usuario);
         _repositorioMock.Setup(r => r.VincularGoogleAsync(usuario.Id, identidad.Subject, default)).ReturnsAsync(true);
         var servicio = CrearServicio();
 
         await Assert.ThrowsAsync<VinculacionGoogleRequeridaException>(() =>
-            servicio.LoginGoogleAsync(identidad, null, false, null, null, default));
+            servicio.LoginGoogleAsync(identidad, null, false, null, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            servicio.LoginGoogleAsync(identidad, "contrasena-incorrecta", false, null, null, default));
+            servicio.LoginGoogleAsync(identidad, "contrasena-incorrecta", false, null, default));
         _repositorioMock.Verify(r => r.VincularGoogleAsync(usuario.Id, identidad.Subject, default), Times.Never);
 
-        var resultado = await servicio.LoginGoogleAsync(identidad, "contrasena-actual", false, null, null, default);
+        var resultado = await servicio.LoginGoogleAsync(identidad, "contrasena-actual", false, null, default);
         Assert.Equal(usuario.Id, resultado.Respuesta.UsuarioId);
+        Assert.Equal("Mati", resultado.Respuesta.Username);
+        Assert.Equal("Mati", usuario.Username);
         _repositorioMock.Verify(r => r.VincularGoogleAsync(usuario.Id, identidad.Subject, default), Times.Once);
     }
 
     [Fact]
     public async Task QueGoogleUseLaIdentidadVinculadaAunqueCambieElEmail()
     {
-        var usuario = new Usuario_Personal { Id = 42, Email = "anterior@example.com", GoogleSubject = "google-test" };
+        var usuario = new Usuario_Personal
+        {
+            Id = 42, Username = "Matute", Email = "anterior@example.com", GoogleSubject = "google-test"
+        };
         _repositorioMock.Setup(r => r.ObtenerPorGoogleAsync(usuario.GoogleSubject, default)).ReturnsAsync(usuario);
         var identidad = new IdentidadGoogleDto(usuario.GoogleSubject, "nuevo@example.com");
 
-        var resultado = await CrearServicio().LoginGoogleAsync(identidad, null, false, null, null, default);
+        var resultado = await CrearServicio().LoginGoogleAsync(identidad, null, false, null, default);
 
         Assert.Equal(usuario.Id, resultado.Respuesta.UsuarioId);
+        Assert.Equal("Matute", resultado.Respuesta.Username);
         _repositorioMock.Verify(r => r.ObtenerPorEmailAsync(It.IsAny<string>(), default), Times.Never);
     }
 
@@ -324,7 +333,7 @@ public class AuthServicioTests
         _repositorioMock.Setup(r => r.ObtenerPorGoogleAsync(usuario.GoogleSubject, default)).ReturnsAsync(usuario);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CrearServicio()
-            .LoginGoogleAsync(new(usuario.GoogleSubject, usuario.Email), null, false, null, null, default));
+            .LoginGoogleAsync(new(usuario.GoogleSubject, usuario.Email), null, false, null, default));
         _sesionesMock.Verify(r => r.AgregarAsync(It.IsAny<SesionUsuario>(), default), Times.Never);
     }
 
@@ -599,27 +608,30 @@ public class AuthIntegracionTests
             Assert.Empty(await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Usuarios.ToListAsync());
         }
 
-        using var sinNombre = await EnviarGoogleAsync(client, cookie, clave, "google-client", nonce,
-            confirmarCreacion: true, username: "  ");
-        Assert.Equal(HttpStatusCode.BadRequest, sinNombre.StatusCode);
-        Assert.False(sinNombre.Headers.Contains("Set-Cookie"));
+        using var contratoAnterior = await EnviarGoogleAsync(client, cookie, clave, "google-client", nonce,
+            usernameAnterior: "Mati");
+        Assert.Equal(HttpStatusCode.Conflict, contratoAnterior.StatusCode);
+        Assert.Equal("GOOGLE_CREACION_REQUERIDA",
+            (await contratoAnterior.Content.ReadFromJsonAsync<ErrorGoogle>())?.Codigo);
+        Assert.False(contratoAnterior.Headers.Contains("Set-Cookie"));
 
         using var cuentaExistente = await client.PostAsJsonAsync("/api/auth/registro",
-            new { Username = "Ocupado", Email = "otro@example.com", Contraseña = "contrasena-de-prueba" });
+            new { Username = "OCUPADO@example.com", Email = "otro@example.com", Contraseña = "contrasena-de-prueba" });
         Assert.Equal(HttpStatusCode.Created, cuentaExistente.StatusCode);
 
         using var nombreOcupado = await EnviarGoogleAsync(client, cookie, clave, "google-client", nonce,
-            confirmarCreacion: true, username: "ocupado");
+            confirmarCreacionConCorreo: true, email: "ocupado@example.com");
         Assert.Equal(HttpStatusCode.Conflict, nombreOcupado.StatusCode);
         Assert.False(nombreOcupado.Headers.Contains("Set-Cookie"));
 
+        var correo = $"Cuenta.{new string('a', 46)}@example.com";
         using var login = await EnviarGoogleAsync(client, cookie, clave, "google-client", nonce,
-            confirmarCreacion: true, username: "  Mati  ");
+            confirmarCreacionConCorreo: true, email: correo);
         login.EnsureSuccessStatusCode();
         var sesion = (await login.Content.ReadFromJsonAsync<AuthRespuesta>())!;
         Assert.True(sesion.UsuarioId > 0);
-        Assert.Equal("test@example.com", sesion.Email);
-        Assert.Equal("Mati", sesion.Username);
+        Assert.Equal(correo.ToLowerInvariant(), sesion.Email);
+        Assert.Equal(sesion.Email, sesion.Username);
         Assert.False(sesion.EsAdmin);
         var cookies = login.Headers.GetValues("Set-Cookie");
         Assert.Contains(cookies, valor => valor.StartsWith("__Host-Nostalgiar.Refresh=") &&
@@ -628,26 +640,31 @@ public class AuthIntegracionTests
         var falloPassword = await client.PostAsJsonAsync("/api/auth/login",
             new { Email = sesion.Email, Contrasena = "no-hay-contrasena-local" });
         Assert.Equal(HttpStatusCode.Unauthorized, falloPassword.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new("Bearer", sesion.Token);
+        using var edicion = await client.PatchAsJsonAsync("/api/usuario/me/username", new { Username = "Mati" });
+        edicion.EnsureSuccessStatusCode();
+        var perfil = await edicion.Content.ReadFromJsonAsync<ProyectoFinalTPI.Backend.Dtos.Usuario.UsuarioPerfilDto>();
+        Assert.Equal("Mati", perfil?.Username);
     }
 
     private static async Task<HttpResponseMessage> EnviarGoogleAsync(HttpClient client, string cookie,
-        SecurityKey clave, string audiencia, string nonce, bool confirmarCreacion = false, string? username = null)
+        SecurityKey clave, string audiencia, string nonce, bool confirmarCreacionConCorreo = false,
+        string email = "test@example.com", string? usernameAnterior = null)
     {
         var token = new JwtSecurityToken("https://accounts.google.com", audiencia,
             [
                 new Claim("sub", "identidad-estable-de-pruebas"),
-                new Claim("email", "test@example.com"),
+                new Claim("email", email),
                 new Claim("email_verified", "true", ClaimValueTypes.Boolean),
                 new Claim("nonce", nonce)
             ], expires: DateTime.UtcNow.AddMinutes(5), signingCredentials: new(clave, SecurityAlgorithms.RsaSha256));
         using var solicitud = new HttpRequestMessage(HttpMethod.Post, "/api/auth/google");
         solicitud.Headers.Add("Cookie", cookie);
-        solicitud.Content = JsonContent.Create(new
-        {
-            Credential = new JwtSecurityTokenHandler().WriteToken(token),
-            ConfirmarCreacion = confirmarCreacion,
-            Username = username
-        });
+        var credential = new JwtSecurityTokenHandler().WriteToken(token);
+        solicitud.Content = usernameAnterior is null
+            ? JsonContent.Create(new { Credential = credential, ConfirmarCreacionConCorreo = confirmarCreacionConCorreo })
+            : JsonContent.Create(new { Credential = credential, ConfirmarCreacion = true, Username = usernameAnterior });
         return await client.SendAsync(solicitud);
     }
 
