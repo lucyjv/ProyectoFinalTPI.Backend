@@ -11,7 +11,7 @@ namespace ProyectoFinalTPI.Backend.Repositorio;
 /// <summary>Almacena el orden del feed en Redis conservando el contrato de sesión.</summary>
 public sealed class SesionFypRedisRepositorio(IDistributedCache cache) : ISesionFypRepositorio
 {
-    private static readonly TimeSpan Duracion = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan Duracion = TimeSpan.FromHours(6);
 
     public async Task<SesionFypDto> CrearAsync(int usuarioId, IReadOnlyCollection<int> publicacionesIds,
         CancellationToken cancellationToken = default)
