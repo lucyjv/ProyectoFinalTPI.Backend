@@ -1,14 +1,14 @@
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ProyectoFinalTPI.Backend.Interfaces.Configuracion;
 using ProyectoFinalTPI.Backend.Interfaces.Servicio;
 
 namespace ProyectoFinalTPI.Backend.Servicio;
 
 public sealed class CotizacionDolarServicio(
-    IHttpClientFactory httpClientFactory,
+    ICotizacionDolarCliente cotizacionCliente,
     IOptions<EconomiaOptions> opciones,
     IDistributedCache? cacheDistribuida = null,
     ILogger<CotizacionDolarServicio>? logger = null) : ICotizacionDolarServicio
@@ -58,44 +58,31 @@ public sealed class CotizacionDolarServicio(
             }
 
             // 3. Consultar API pública en vivo
-            var cliente = httpClientFactory.CreateClient();
-            cliente.Timeout = TimeSpan.FromSeconds(4);
-
-            using var respuesta = await cliente.GetAsync(config.DolarApiUrl, ct);
-            if (respuesta.IsSuccessStatusCode)
+            var cotizacionApi = await cotizacionCliente.ObtenerCotizacionVentaAsync(ct);
+            if (cotizacionApi is > 0)
             {
-                await using var stream = await respuesta.Content.ReadAsStreamAsync(ct);
-                using var jsonDoc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+                var cotizacionFinal = Math.Max(cotizacionApi.Value, fallback);
+                _ultimaCotizacionValida = cotizacionFinal;
+                _vencimientoMemoria = DateTimeOffset.UtcNow.AddMinutes(Math.Max(5, config.CacheMinutos));
 
-                if (jsonDoc.RootElement.TryGetProperty("venta", out var ventaProp) && ventaProp.TryGetDecimal(out var cotizacionApi) && cotizacionApi > 0)
+                if (cacheDistribuida is not null)
                 {
-                    var cotizacionFinal = Math.Max(cotizacionApi, fallback);
-                    _ultimaCotizacionValida = cotizacionFinal;
-                    _vencimientoMemoria = DateTimeOffset.UtcNow.AddMinutes(Math.Max(5, config.CacheMinutos));
-
-                    if (cacheDistribuida is not null)
+                    try
                     {
-                        try
+                        var cacheOpciones = new DistributedCacheEntryOptions
                         {
-                            var cacheOpciones = new DistributedCacheEntryOptions
-                            {
-                                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(5, config.CacheMinutos))
-                            };
-                            await cacheDistribuida.SetStringAsync(ClaveCache, cotizacionFinal.ToString(CultureInfo.InvariantCulture), cacheOpciones, ct);
-                        }
-                        catch (Exception exCache)
-                        {
-                            logger?.LogWarning(exCache, "No se pudo persistir la cotización en Redis.");
-                        }
+                            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(5, config.CacheMinutos))
+                        };
+                        await cacheDistribuida.SetStringAsync(ClaveCache, cotizacionFinal.ToString(CultureInfo.InvariantCulture), cacheOpciones, ct);
                     }
-
-                    logger?.LogInformation("Cotización del dólar actualizada exitosamente desde API: ${Cotizacion}", cotizacionFinal);
-                    return cotizacionFinal;
+                    catch (Exception exCache)
+                    {
+                        logger?.LogWarning(exCache, "No se pudo persistir la cotización en Redis.");
+                    }
                 }
-            }
-            else
-            {
-                logger?.LogWarning("La API del dólar respondió con código de estado {StatusCode}.", (int)respuesta.StatusCode);
+
+                logger?.LogInformation("Cotización del dólar actualizada exitosamente desde API: ${Cotizacion}", cotizacionFinal);
+                return cotizacionFinal;
             }
         }
         catch (Exception ex)

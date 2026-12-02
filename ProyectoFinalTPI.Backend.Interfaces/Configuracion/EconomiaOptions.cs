@@ -1,4 +1,4 @@
-namespace ProyectoFinalTPI.Backend.Servicio;
+namespace ProyectoFinalTPI.Backend.Interfaces.Configuracion;
 
 public sealed class EconomiaOptions
 {
