@@ -180,6 +180,8 @@ builder.Services.AddScoped<IRankingMusicaServicio, RankingMusicaServicio>();
 builder.Services.AddHttpClient();
 builder.Services.Configure<EconomiaOptions>(builder.Configuration.GetSection(EconomiaOptions.Seccion));
 builder.Services.Configure<MercadoPagoOptions>(builder.Configuration.GetSection(MercadoPagoOptions.Seccion));
+builder.Services.AddHttpClient<ICotizacionDolarCliente, CotizacionDolarCliente>(cliente =>
+    cliente.Timeout = TimeSpan.FromSeconds(4));
 builder.Services.AddHttpClient<IMercadoPagoCliente, MercadoPagoCliente>();
 builder.Services.AddScoped<ICotizacionDolarServicio, CotizacionDolarServicio>();
 builder.Services.AddScoped<IMercadoPagoPuntosServicio, MercadoPagoPuntosServicio>();

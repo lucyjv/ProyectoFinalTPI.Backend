@@ -1,10 +1,10 @@
-using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using ProyectoFinalTPI.Backend.Interfaces.Configuracion;
+using ProyectoFinalTPI.Backend.Interfaces.Servicio;
 using ProyectoFinalTPI.Backend.Servicio;
 using Xunit;
 
@@ -24,15 +24,14 @@ public sealed class CotizacionDolarServicioTests
             .ReturnsAsync((byte[]?)null);
         cache.Setup(c => c.SetAsync(clave, It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), default))
             .ThrowsAsync(new InvalidOperationException("Redis no disponible"));
-        using var proveedor = new ProveedorCotizacion(
-            () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
-            () => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { venta = -1m }) },
-            () => throw new HttpRequestException("Proveedor no disponible"),
-            () => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { venta = 1300.25m }) });
-        var clientes = new Mock<IHttpClientFactory>(MockBehavior.Strict);
-        clientes.Setup(c => c.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(proveedor, false));
+        var cliente = new Mock<ICotizacionDolarCliente>(MockBehavior.Strict);
+        cliente.SetupSequence(c => c.ObtenerCotizacionVentaAsync(default))
+            .ReturnsAsync((decimal?)null)
+            .ReturnsAsync(-1m)
+            .ThrowsAsync(new HttpRequestException("Proveedor no disponible"))
+            .ReturnsAsync(1300.25m);
         var opciones = new EconomiaOptions { DolarApiUrl = "https://cotizaciones.example/actual", CotizacionDolarFallback = 0, CacheMinutos = 1 };
-        var servicio = new CotizacionDolarServicio(clientes.Object, Options.Create(opciones), cache.Object,
+        var servicio = new CotizacionDolarServicio(cliente.Object, Options.Create(opciones), cache.Object,
             NullLogger<CotizacionDolarServicio>.Instance);
 
         Assert.Equal(1200m, await servicio.ObtenerCotizacionAsync());
@@ -44,23 +43,11 @@ public sealed class CotizacionDolarServicioTests
         opciones.CotizacionDolarFallback = 1400m;
         Assert.Equal(1400m, await servicio.ObtenerCotizacionAsync());
 
-        Assert.Equal(4, proveedor.Consultas.Count);
-        Assert.All(proveedor.Consultas, consulta => Assert.Equal(new Uri(opciones.DolarApiUrl), consulta));
+        cliente.Verify(c => c.ObtenerCotizacionVentaAsync(default), Times.Exactly(4));
         cache.Verify(c => c.GetAsync(clave, default), Times.Exactly(4));
         cache.Verify(c => c.SetAsync(clave,
             It.Is<byte[]>(datos => Encoding.UTF8.GetString(datos) == "1300.25"),
-            It.Is<DistributedCacheEntryOptions>(opciones => opciones.AbsoluteExpirationRelativeToNow == TimeSpan.FromMinutes(5)),
+            It.Is<DistributedCacheEntryOptions>(o => o.AbsoluteExpirationRelativeToNow == TimeSpan.FromMinutes(5)),
             default), Times.Once);
-    }
-
-    private sealed class ProveedorCotizacion(params Func<HttpResponseMessage>[] respuestas) : HttpMessageHandler
-    {
-        public List<Uri> Consultas { get; } = [];
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Consultas.Add(request.RequestUri!);
-            return Task.FromResult(respuestas[Consultas.Count - 1]());
-        }
     }
 }
