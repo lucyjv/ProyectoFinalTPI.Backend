@@ -38,7 +38,7 @@ public class CacheLecturasPublicasTests
     [Theory]
     [InlineData(null)]
     [InlineData("json-invalido")]
-    public async Task QueSeReconstruyaUnaEntradaAusenteOCorruptaConVencimientoDeSeisHoras(string? contenido)
+    public async Task QueSeReconstruyaUnaEntradaAusenteOCorruptaConVencimientoDeDosMinutos(string? contenido)
     {
         //Arrange
         PrepararGeneracion();
@@ -51,7 +51,7 @@ public class CacheLecturasPublicasTests
         //Assert
         Assert.Equal("nuevo", result);
         _fuente.Verify(f => f.Consultar(), Times.Once);
-        _almacen.Verify(a => a.SetAsync("publico:actual:perfil", It.Is<byte[]>(b => Encoding.UTF8.GetString(b) == "\"nuevo\""), It.Is<DistributedCacheEntryOptions>(o => o.AbsoluteExpirationRelativeToNow == TimeSpan.FromHours(6)), default), Times.Once);
+        _almacen.Verify(a => a.SetAsync("publico:actual:perfil", It.Is<byte[]>(b => Encoding.UTF8.GetString(b) == "\"nuevo\""), It.Is<DistributedCacheEntryOptions>(o => o.AbsoluteExpirationRelativeToNow == TimeSpan.FromMinutes(2)), default), Times.Once);
     }
 
     [Fact]

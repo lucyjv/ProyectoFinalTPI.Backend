@@ -97,7 +97,7 @@ public class RedisIntegracionTests : IAsyncLifetime, IClassFixture<PostgisFixtur
         var servidor = conexion.GetServer(conexion.GetEndPoints().Single());
         var clave = Assert.Single(servidor.Keys(pattern: $"{prefijo}publico:{version}:mapa:consulta:v2:*"));
         var ttl = await conexion.GetDatabase().KeyTimeToLiveAsync(clave);
-        Assert.InRange(ttl!.Value, TimeSpan.FromMinutes(359), TimeSpan.FromHours(6));
+        Assert.InRange(ttl!.Value, TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(30));
 
         var recarga = Assert.Single((await Leer("1990-01-01", "2000-01-01")).Pines);
         Assert.Equal((pin.Id, pin.Latitud, pin.Longitud, pin.Categoria, pin.Titulo, pin.Año),
@@ -130,8 +130,8 @@ public class RedisIntegracionTests : IAsyncLifetime, IClassFixture<PostgisFixtur
         Assert.NotNull(result);
         Assert.Equal(new[] { 8, 3 }, result.PublicacionesIds);
         Assert.Null(await repositorio.ObtenerAsync(creada.Id, 9));
-        Assert.InRange(ttl!.Value, TimeSpan.FromMinutes(359), TimeSpan.FromHours(6));
-        // La expiración se provoca en Redis, sin esperar seis horas.
+        Assert.InRange(ttl!.Value, TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(30));
+        // La expiración se provoca en Redis, sin esperar treinta minutos.
         await conexion.GetDatabase().KeyExpireAsync(clave, TimeSpan.Zero);
         Assert.Null(await repositorio.ObtenerAsync(creada.Id, 7));
     }
