@@ -10,6 +10,7 @@ using NetTopologySuite.Geometries;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using ProyectoFinalTPI.Backend.Repositorio.Cache;
 
 namespace ProyectoFinalTPI.Backend.Servicio
 {
@@ -34,6 +35,7 @@ namespace ProyectoFinalTPI.Backend.Servicio
         private readonly ICategoriaServicio? _categoriaServicio;
         private readonly ICapsulaRepositorio? _capsulaRepositorio;
         private readonly ICupoPuntosNostalgiaServicio? _cupoPuntosNostalgia;
+        private readonly ICacheLecturasPublicas? _cache;
 
         public PublicacionServicio(
             IPublicacionRepositorio publicacionRepositorio,
@@ -49,7 +51,8 @@ namespace ProyectoFinalTPI.Backend.Servicio
             IProveedorRankingFeed? proveedorRanking = null, 
             ICategoriaServicio? categoriaServicio = null,
             ICapsulaRepositorio? capsulaRepositorio = null,
-            ICupoPuntosNostalgiaServicio? cupoPuntosNostalgia = null)
+            ICupoPuntosNostalgiaServicio? cupoPuntosNostalgia = null,
+            ICacheLecturasPublicas? cache = null)
         {
             _publicacionRepositorio = publicacionRepositorio;
             _resumenConsulta = resumenConsulta;
@@ -65,6 +68,7 @@ namespace ProyectoFinalTPI.Backend.Servicio
             _categoriaServicio = categoriaServicio;
             _capsulaRepositorio = capsulaRepositorio;
             _cupoPuntosNostalgia = cupoPuntosNostalgia;
+            _cache = cache;
         }
 
         #region Interacciones (Likes y Puntuaciones)
@@ -300,14 +304,27 @@ namespace ProyectoFinalTPI.Backend.Servicio
         {
             ValidarIdPublicacion(id);
 
-            return await _publicacionRepositorio.ObtenerDetallePorId(id, cancellationToken)
+            // La visibilidad se verifica aun si el detalle permanece en Redis.
+            if (_cache is not null && !await _publicacionRepositorio.ExistePublicacionVisible(id, cancellationToken))
+                throw new KeyNotFoundException("La publicación no existe o no está disponible.");
+
+            return await (_cache is null
+                ? _publicacionRepositorio.ObtenerDetallePorId(id, cancellationToken)
+                : _cache.Obtener($"publicacion:detalle:v1:{id}",
+                    () => _publicacionRepositorio.ObtenerDetallePorId(id, cancellationToken), cancellationToken))
            ?? throw new KeyNotFoundException("La publicación no existe o no está disponible.");
         }
         public async Task<List<PublicacionDetalleDto>> ObtenerPorUsuarioId(int usuarioId, int? usuarioAutenticadoId, CancellationToken cancellationToken = default)
         {
             ValidarIdUsuario(usuarioId);
 
-            var publicaciones = await _publicacionRepositorio.ObtenerPorUsuarioId(usuarioId, cancellationToken);
+            // Sólo se comparte el contenido público; las interacciones del visitante y
+            // los reposts de Neo4j se completan después de recuperar la caché.
+            var publicaciones = _cache is null
+                ? await _publicacionRepositorio.ObtenerPorUsuarioId(usuarioId, cancellationToken)
+                : await _cache.Obtener($"perfil:publicaciones:v1:{usuarioId}",
+                    async () => await _publicacionRepositorio.ObtenerPorUsuarioId(usuarioId, cancellationToken), cancellationToken)
+                    ?? new List<PublicacionDetalleDto>();
 
             publicaciones = await IncorporarRepostsDelUsuario(publicaciones, usuarioId, cancellationToken);
 
