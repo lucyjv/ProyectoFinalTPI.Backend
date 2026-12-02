@@ -10,7 +10,7 @@ namespace ProyectoFinalTPI.Backend.Repositorio
         private readonly IMemoryCache _cache;
 
         private static readonly TimeSpan DuracionSesion =
-            TimeSpan.FromMinutes(30);
+            TimeSpan.FromHours(6);
 
         public SesionFypRepositorio(IMemoryCache cache)
         {

@@ -3,9 +3,32 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Moq;
 using Xunit;
 using ProyectoFinalTPI.Backend.Repositorio.Cache;
+using ProyectoFinalTPI.Backend.Repositorio.Data;
+using ProyectoFinalTPI.Backend.Entidades;
 namespace ProyectoFinalTPI.Backend.Tests;
 public class InvalidacionPublicaInterceptorTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LosComentariosYAdjuntosInvalidanElContenidoDeLasPublicaciones(bool comentario)
+    {
+        using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        object entidad = comentario
+            ? new Comentario { Id = 1, Contenido = "Nuevo comentario", PublicacionId = 12, UsuarioId = 7 }
+            : new AdjuntoPublicacion { Id = 1, PublicacionId = 12, Url = "foto.jpg" };
+        db.Entry(entidad).State = EntityState.Unchanged;
+        var detector = new DetectorCambiosPublicos();
+        Assert.False(detector.HayCambios(db));
+        db.Entry(entidad).State = EntityState.Modified;
+        Assert.True(detector.HayCambios(db));
+        db.Entry(entidad).State = EntityState.Deleted;
+        Assert.True(detector.HayCambios(db));
+        db.Entry(entidad).State = EntityState.Added;
+        Assert.True(detector.HayCambios(db));
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]
