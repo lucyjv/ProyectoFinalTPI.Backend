@@ -15,7 +15,7 @@ public class SesionFypRedisRepositorioTests
     private SesionFypRedisRepositorio Crear() => new(_cache.Object);
 
     [Fact]
-    public async Task QueSeGuardeLaSesionSinDuplicadosConElOrdenOriginalYSeisHorasDeDuracion()
+    public async Task QueSeGuardeLaSesionSinDuplicadosConElOrdenOriginalYTreintaMinutosDeDuracion()
     {
         //Arrange
         byte[]? contenido = null;
@@ -29,7 +29,7 @@ public class SesionFypRedisRepositorioTests
         //Assert
         Assert.Equal(new[] { 3, 1, 2 }, result.PublicacionesIds);
         Assert.Equal(7, result.UsuarioId);
-        Assert.InRange(result.FechaExpiracion, antes.AddHours(6), DateTime.UtcNow.AddHours(6));
+        Assert.InRange(result.FechaExpiracion, antes.AddMinutes(30), DateTime.UtcNow.AddMinutes(30));
         Assert.Equal(result.FechaExpiracion, opciones!.AbsoluteExpiration!.Value.UtcDateTime);
         using var json = JsonDocument.Parse(contenido!);
         Assert.Equal(7, json.RootElement.GetProperty("UsuarioId").GetInt32());
